@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Saanp - Snake Game</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1a1d3a;
+    --panel: #242850;
+    --chalk: #f3efe4;
+    --saffron: #ffa41b;
+    --mint: #35c9b5;
+    --berry: #e8365d;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--ink);
+    color: var(--chalk);
+    font-family: "Bricolage Grotesque", system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 12px; touch-action: manipulation;
+  }
+  h1 { margin: 0; font-size: clamp(2rem, 7vw, 3rem); font-weight: 800; letter-spacing: -0.02em; }
+  .stats { display: flex; gap: 28px; font-size: 1.1rem; }
+  .stats b { color: var(--saffron); font-size: 1.4rem; margin-left: 6px; }
+  .board { position: relative; width: min(92vw, 420px); aspect-ratio: 1; }
+  canvas { width: 100%; height: 100%; display: block; background: var(--panel); border-radius: 14px; border: 3px solid var(--chalk); }
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; text-align: center; background: rgba(26,29,58,.88); border-radius: 12px; padding: 20px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h2 { margin: 0; font-size: 1.8rem; }
+  .overlay p { margin: 0; opacity: .85; max-width: 28ch; }
+  button.main {
+    font: inherit; font-weight: 800; font-size: 1.1rem; background: var(--saffron); color: var(--ink);
+    border: 0; border-radius: 10px; padding: 12px 28px; cursor: pointer;
+  }
+  button:focus-visible { outline: 3px solid var(--mint); outline-offset: 3px; }
+  .pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 56px); gap: 8px; }
+  .pad button {
+    font: inherit; font-size: 1.4rem; background: var(--panel); color: var(--chalk);
+    border: 2px solid var(--chalk); border-radius: 10px; cursor: pointer;
+  }
+  .pad button:active { background: var(--mint); color: var(--ink); }
+  .pad .up { grid-column: 2; grid-row: 1; }
+  .pad .left { grid-column: 1; grid-row: 2; }
+  .pad .down { grid-column: 2; grid-row: 2; }
+  .pad .right { grid-column: 3; grid-row: 2; }
+  .hint { font-size: .85rem; opacity: .6; margin: 0; }
+  @media (hover: hover) and (pointer: fine) { .pad { display: none; } }
+</style>
+</head>
+<body>
+  <h1>Saanp</h1>
+  <div class="stats">
+    <div>Score<b id="score">0</b></div>
+    <div>Best<b id="best">0</b></div>
+  </div>
+
+  <div class="board">
+    <canvas id="game" width="400" height="400" aria-label="Snake game board"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="ovTitle">Saanp ko khilao</h2>
+      <p id="ovText">Laal seb khao, badhte jao. Deewar ya apni poonch se mat takrao.</p>
+      <button class="main" id="startBtn">Khel shuru karo</button>
+    </div>
+  </div>
+
+  <div class="pad" aria-label="Controls">
+    <button class="up" data-dir="up" aria-label="Upar">▲</button>
+    <button class="left" data-dir="left" aria-label="Left">◀</button>
+    <button class="down" data-dir="down" aria-label="Neeche">▼</button>
+    <button class="right" data-dir="right" aria-label="Right">▶</button>
+  </div>
+  <p class="hint">Arrow keys / WASD · Space se pause · Phone pe swipe karo</p>
+
+<script>
+(() => {
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const GRID = 20, CELL = canvas.width / GRID;
+  const C = { snake: "#35c9b5", head: "#ffa41b", food: "#e8365d", grid: "rgba(243,239,228,.05)" };
+
+  const scoreEl = document.getElementById("score");
+  const bestEl = document.getElementById("best");
+  const overlay = document.getElementById("overlay");
+  const ovTitle = document.getElementById("ovTitle");
+  const ovText = document.getElementById("ovText");
+  const startBtn = document.getElementById("startBtn");
+
+  let best = 0;
+  try { best = parseInt(localStorage.getItem("saanp-best") || "0", 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  let snake, dir, nextDir, food, score, timer, speed, running = false, paused = false;
+  const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+
+  function reset() {
+    snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+    dir = nextDir = DIRS.right;
+    score = 0; speed = 140;
+    scoreEl.textContent = 0;
+    placeFood();
+  }
+
+  function placeFood() {
+    do {
+      food = { x: Math.floor(Math.random() * GRID), y: Math.floor(Math.random() * GRID) };
+    } while (snake.some(s => s.x === food.x && s.y === food.y));
+  }
+
+  function start() {
+    reset();
+    running = true; paused = false;
+    overlay.classList.add("hidden");
+    clearInterval(timer);
+    timer = setInterval(tick, speed);
+    draw();
+  }
+
+  function setDir(name) {
+    const d = DIRS[name];
+    if (!d) return;
+    // ulta direction allowed nahi
+    if (d[0] === -dir[0] && d[1] === -dir[1]) return;
+    nextDir = d;
+  }
+
+  function tick() {
+    if (paused) return;
+    dir = nextDir;
+    const head = { x: snake[0].x + dir[0], y: snake[0].y + dir[1] };
+
+    const hitWall = head.x < 0 || head.y < 0 || head.x >= GRID || head.y >= GRID;
+    const hitSelf = snake.some(s => s.x === head.x && s.y === head.y);
+    if (hitWall || hitSelf) return gameOver();
+
+    snake.unshift(head);
+    if (head.x === food.x && head.y === food.y) {
+      score++;
+      scoreEl.textContent = score;
+      if (score > best) {
+        best = score; bestEl.textContent = best;
+        try { localStorage.setItem("saanp-best", String(best)); } catch (e) {}
+      }
+      placeFood();
+      if (speed > 70) { speed -= 4; clearInterval(timer); timer = setInterval(tick, speed); }
+    } else {
+      snake.pop();
+    }
+    draw();
+  }
+
+  function gameOver() {
+    running = false;
+    clearInterval(timer);
+    ovTitle.textContent = "Game over";
+    ovText.textContent = `Score: ${score}. Best: ${best}. Ek aur try?`;
+    startBtn.textContent = "Dobara khelo";
+    overlay.classList.remove("hidden");
+  }
+
+  function togglePause() {
+    if (!running) return;
+    paused = !paused;
+    if (paused) {
+      ovTitle.textContent = "Pause";
+      ovText.textContent = "Space dabao ya neeche button se wapas aao.";
+      startBtn.textContent = "Chalu karo";
+      overlay.classList.remove("hidden");
+    } else {
+      overlay.classList.add("hidden");
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = C.grid;
+    ctx.lineWidth = 1;
+    for (let i = 1; i < GRID; i++) {
+      ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, canvas.height); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * CELL); ctx.lineTo(canvas.width, i * CELL); ctx.stroke();
+    }
+    // food
+    ctx.fillStyle = C.food;
+    ctx.beginPath();
+    ctx.arc(food.x * CELL + CELL / 2, food.y * CELL + CELL / 2, CELL * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    // snake
+    snake.forEach((s, i) => {
+      ctx.fillStyle = i === 0 ? C.head : C.snake;
+      const pad = i === 0 ? 1 : 2;
+      ctx.beginPath();
+      ctx.roundRect(s.x * CELL + pad, s.y * CELL + pad, CELL - pad * 2, CELL - pad * 2, 5);
+      ctx.fill();
+    });
+  }
+
+  // Controls
+  startBtn.addEventListener("click", () => (paused ? togglePause() : start()));
+
+  document.addEventListener("keydown", e => {
+    const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", w: "up", s: "down", a: "left", d: "right", W: "up", S: "down", A: "left", D: "right" };
+    if (map[e.key]) { e.preventDefault(); setDir(map[e.key]); }
+    if (e.code === "Space") { e.preventDefault(); running ? togglePause() : start(); }
+  });
+
+  document.querySelectorAll(".pad button").forEach(b =>
+    b.addEventListener("click", () => setDir(b.dataset.dir))
+  );
+
+  // Swipe
+  let sx = 0, sy = 0;
+  canvas.addEventListener("touchstart", e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  canvas.addEventListener("touchend", e => {
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+    setDir(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+  }, { passive: true });
+
+  reset(); draw();
+})();
+</script>
+</body>
+</html>
+
